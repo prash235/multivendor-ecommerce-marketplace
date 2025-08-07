@@ -1,6 +1,8 @@
 import Product from "../model/productModel.js";
+import mongoose from "mongoose";
+import HandleError from "../utils/handleError.js";
 
-export const createProducts = async (req, res) => {
+export const createProducts = async (req, res, next) => {
   try {
     console.log("req", req.body);
     const product = await Product.create(req.body);
@@ -10,20 +12,114 @@ export const createProducts = async (req, res) => {
       product,
     });
   } catch (error) {
-    res.status(400).json({
-      success: false,
-      message: "Failed to create product",
-      error: error.message,
-    });
+    if (error.name === "ValidationError") {
+      const messages = Object.values(error.errors).map((el) => el.message);
+      next(
+        HandleError.badRequest(`Validation error: ${messages.join(". ")}`, {
+          validationErrors: messages,
+        })
+      );
+    } else if (error.code === 11000) {
+      const field = Object.keys(error.keyValue)[0];
+      next(HandleError.conflict(`${field} already exists`));
+    } else {
+      next(HandleError.internal(error.message));
+    }
   }
 };
-export const getAllProducts = (req, res) => {
-  res.status(200).json({
-    message: "all products",
-  });
+
+export const getAllProducts = async (req, res, next) => {
+  try {
+    const products = await Product.find();
+    res.status(200).json({
+      success: true,
+      products,
+    });
+  } catch (error) {
+    next(HandleError.internal("Failed to fetch products"));
+  }
 };
-export const getSingleProduct = (req, res) => {
-  res.status(200).json({
-    message: "single product",
-  });
+
+export const updateProduct = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const updateData = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      throw HandleError.badRequest("Invalid product ID format");
+    }
+
+    if (!updateData || Object.keys(updateData).length === 0) {
+      throw HandleError.badRequest("No data provided for update");
+    }
+
+    const updatedProduct = await Product.findByIdAndUpdate(id, updateData, {
+      new: true,
+      runValidators: true,
+    });
+
+    if (!updatedProduct) {
+      throw HandleError.notFound("Product not found");
+    }
+
+    res.status(200).json({
+      success: true,
+      message: "Product updated successfully",
+      product: updatedProduct,
+    });
+  } catch (error) {
+    if (error.name === "ValidationError") {
+      const messages = Object.values(error.errors).map((el) => el.message);
+      next(HandleError.badRequest(`Validation error: ${messages.join(". ")}`));
+    } else {
+      next(error);
+    }
+  }
+};
+
+export const deleteProduct = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      throw HandleError.badRequest("Invalid product ID format");
+    }
+
+    const deletedProduct = await Product.findByIdAndDelete(id);
+
+    if (!deletedProduct) {
+      throw HandleError.notFound("Product not found");
+    }
+
+    res.status(200).json({
+      success: true,
+      message: "Product deleted successfully",
+      product: deletedProduct,
+    });
+  } catch (error) {
+    next(HandleError.internal("Failed to delete product"));
+  }
+};
+
+export const getSingleProduct = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      throw HandleError.badRequest("Invalid product ID format");
+    }
+
+    const product = await Product.findById(id);
+
+    if (!product) {
+      throw HandleError.notFound("Product not found");
+    }
+
+    res.status(200).json({
+      success: true,
+      product,
+    });
+  } catch (error) {
+    next(HandleError.internal("Failed to get product"));
+  }
 };
