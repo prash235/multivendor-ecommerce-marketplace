@@ -1,6 +1,7 @@
 import Product from "../model/productModel.js";
 import mongoose from "mongoose";
 import HandleError from "../utils/handleError.js";
+import { applySearchFilter } from "../utils/searchFeatures.js";
 
 export const createProducts = async (req, res, next) => {
   try {
@@ -30,13 +31,58 @@ export const createProducts = async (req, res, next) => {
 
 export const getAllProducts = async (req, res, next) => {
   try {
-    const products = await Product.find();
+    const page = Number(req.query.page) || 1;
+    const resultPerPage = Number(req.query.limit) || 2;
+
+    let query = Product.find();
+
+    query = applySearchFilter(query, req.query);
+
+    const productCount = await Product.countDocuments(query.getQuery());
+
+    if (productCount <= resultPerPage) {
+      const products = await query;
+      return res.status(200).json({
+        success: true,
+        results: products.length,
+        productCount,
+        totalPages: 1,
+        resultPerPage,
+        currentPage: 1,
+        showPagination: false,
+        products,
+      });
+    }
+
+    const totalPages = Math.ceil(productCount / resultPerPage);
+    if (page > totalPages) {
+      return res.status(404).json({
+        success: false,
+        message: `Page ${page} does not exist. Total pages: ${totalPages}`,
+      });
+    }
+
+    const skip = (page - 1) * resultPerPage;
+    query = query.skip(skip).limit(resultPerPage);
+
+    const products = await query;
+
     res.status(200).json({
       success: true,
+      results: products.length,
+      productCount,
+      totalPages,
+      resultPerPage,
+      currentPage: page,
+      showPagination: true,
       products,
     });
   } catch (error) {
-    next(HandleError.internal("Failed to fetch products"));
+    console.error("Error fetching products:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to fetch products",
+    });
   }
 };
 
